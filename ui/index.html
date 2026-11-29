@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATwatermark</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <!-- Brand mark echoing icon.png -->
+          <svg viewBox="0 0 64 64" width="28" height="28">
+            <defs>
+              <linearGradient id="atBrandGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#7B4B9E" />
+                <stop offset="50%" stop-color="#3E7E9C" />
+                <stop offset="100%" stop-color="#13B5AA" />
+              </linearGradient>
+            </defs>
+            <circle cx="32" cy="32" r="30" fill="url(#atBrandGrad)" />
+            <path d="M14 42 C14 23, 22 14, 32 14 C42 14, 50 23, 50 42" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" />
+            <path d="M17.5 40 C20 26, 25 20, 32 20 C39 20, 44 26, 46.5 40" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" />
+            <path d="M21 38 C23.5 29, 27 25.5, 32 25.5 C37 25.5, 40.5 29, 43 38" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+            <path d="M32 30.5 C32 30.5, 40.5 39.5, 40.5 45 C40.5 49.7, 36.7 53.5, 32 53.5 C27.3 53.5, 23.5 49.7, 23.5 45 C23.5 39.5, 32 30.5, 32 30.5 Z" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">ATwatermark</span>
+          <span class="brand-badge">Lossless Studio</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="segmented-control" role="group" aria-label="Output format mode" title="Choose how watermarked images are saved">
+          <button type="button" class="seg-btn active" data-output-mode="original_q100" title="Default: Keeps original formats (JPEG at Q100 4:4:4 with EXIF/ICC; PNG/WebP/TIFF lossless)">
+            Original Q100
+          </button>
+          <button type="button" class="seg-btn" data-output-mode="lossless" title="100% Lossless: keeps PNG/WebP/TIFF/BMP lossless and saves JPEG inputs as lossless PNG">
+            Lossless
+          </button>
+          <button type="button" class="seg-btn" data-output-mode="compress" title="Smaller file size: saves opaque images as compressed JPEG and transparent images as max-compressed PNG">
+            Compress
+          </button>
+          <button type="button" class="seg-btn" data-output-mode="webp_lossless" title="Saves all outputs as 100% lossless WebP">
+            WebP Lossless
+          </button>
+        </div>
+
+        <div class="compress-quality-pill" id="compressQualityPill" hidden title="JPEG compression quality">
+          <label for="compressQuality">Q</label>
+          <input type="range" id="compressQuality" min="40" max="95" value="82" step="1" />
+          <span id="compressQualityVal">82%</span>
+        </div>
+
+        <button type="button" id="githubBtn" class="icon-link-btn" title="https://github.com/Qorege/ATwatermark.git" aria-label="Open GitHub repository">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <path d="M12 1.27a11 11 0 0 0-3.48 21.46c.55.09.73-.28.73-.55v-1.84c-3.03.64-3.67-1.46-3.67-1.46-.55-1.29-1.28-1.65-1.28-1.65-.92-.65.1-.65.1-.65 1.1 0 1.73 1.1 1.73 1.1.92 1.65 2.57 1.2 3.21.92a2 2 0 0 1 .64-1.47c-2.47-.27-5.04-1.19-5.04-5.5 0-1.1.46-2.1 1.2-2.84a3.76 3.76 0 0 1 0-2.93s.91-.28 3.11 1.1c1.8-.49 3.7-.49 5.5 0 2.1-1.38 3.02-1.1 3.02-1.1a3.76 3.76 0 0 1 0 2.93c.83.74 1.2 1.74 1.2 2.94 0 4.21-2.57 5.13-5.04 5.4.45.37.82.92.82 2.02v3.03c0 .27.1.64.73.55A11 11 0 0 0 12 1.27" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Batch Image Drop Zone -->
+    <section class="dropzone-banner" id="imagesDropzone" data-dropzone="images">
+      <div class="dropzone-info">
+        <div class="dropzone-icon">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        </div>
+        <div class="dropzone-copy">
+          <div class="dropzone-title">Drag &amp; drop images or folders here</div>
+          <div class="dropzone-sub" id="queueSummaryText">
+            Supports JPG, PNG, WebP, TIFF, BMP, TGA &bull; Auto-detects Landscape &amp; Portrait via EXIF
+          </div>
+        </div>
+      </div>
+
+      <div class="dropzone-controls">
+        <div class="queue-pills" id="queuePills" hidden>
+          <button type="button" class="queue-pill" id="toggleQueueBtn" title="Inspect queued files">
+            <span class="dot dot-total"></span>
+            <span id="totalCountLabel">0 images</span>
+          </button>
+          <span class="queue-pill subtle"><span class="dot dot-land"></span><span id="landCountLabel">0 L</span></span>
+          <span class="queue-pill subtle"><span class="dot dot-port"></span><span id="portCountLabel">0 P</span></span>
+        </div>
+
+        <button type="button" class="btn btn-secondary" id="addFilesBtn">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <polyline points="21 15 16 10 5 21" />
+          </svg>
+          Add Files
+        </button>
+
+        <button type="button" class="btn btn-secondary" id="addFolderBtn">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+          </svg>
+          Add Folder
+        </button>
+
+        <button type="button" class="btn btn-ghost" id="clearFilesBtn" hidden title="Clear all queued images">
+          Clear
+        </button>
+      </div>
+    </section>
+
+    <!-- Collapsible Queue Drawer -->
+    <section class="queue-drawer" id="queueDrawer" hidden>
+      <div class="queue-drawer-header">
+        <span id="queueDrawerTitle">Queued Images</span>
+        <button type="button" class="btn-icon-sm" id="closeQueueDrawerBtn" title="Close list">&times;</button>
+      </div>
+      <div class="queue-list" id="queueList"></div>
+    </section>
+
+    <!-- Main Dual Orientation Workspace -->
+    <main class="workspace-grid">
+      <!-- LANDSCAPE PANEL -->
+      <section class="studio-card" data-orientation="landscape">
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="orientation-badge orientation-land">
+              <svg viewBox="0 0 20 14" width="16" height="12" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="1" y="1" width="18" height="12" rx="2" />
+              </svg>
+            </span>
+            <div>
+              <h2>Landscape</h2>
+              <span class="card-subtitle">Width &ge; Height</span>
+            </div>
+          </div>
+          <div class="card-header-right">
+            <span class="count-chip" id="landChip">0 images</span>
+            <button type="button" class="btn-icon-sm" id="copyLandToPortBtn" title="Copy landscape watermark &amp; settings to Portrait">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Preview Area -->
+        <div class="preview-stage">
+          <canvas id="landscapeCanvas"></canvas>
+          <div class="preview-overlay-bottom">
+            <span class="preview-meta" id="landscapePreviewMeta">Sample 1920 &times; 1080</span>
+            <div class="preview-pager" id="landscapePager" hidden>
+              <button type="button" class="pager-btn" id="landPrevImgBtn" title="Previous landscape image">&#8249;</button>
+              <span id="landPagerLabel">1 / 1</span>
+              <button type="button" class="pager-btn" id="landNextImgBtn" title="Next landscape image">&#8250;</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Watermark Selector / Drop Area -->
+        <div class="wm-dropzone" id="landscapeWmDropzone" data-dropzone="landscape-wm">
+          <div class="wm-preview-thumb" id="landscapeWmThumb">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+            </svg>
+          </div>
+          <div class="wm-info">
+            <div class="wm-label" id="landscapeWmName">Drop landscape watermark here</div>
+            <div class="wm-meta" id="landscapeWmMeta">PNG, SVG, WebP, JPG (transparent PNG recommended)</div>
+          </div>
+          <div class="wm-actions">
+            <button type="button" class="btn btn-sm btn-secondary" id="selectLandscapeWmBtn">Select</button>
+            <button type="button" class="btn-icon-sm danger" id="clearLandscapeWmBtn" hidden title="Remove landscape watermark">&times;</button>
+          </div>
+        </div>
+
+        <!-- Placement + Opacity + Size -->
+        <div class="controls-panel">
+          <div class="control-row placement-row">
+            <div class="control-label">
+              <span>Placement</span>
+              <span class="control-value-tag" id="landscapePlacementLabel">Center</span>
+            </div>
+            <div class="placement-group" data-orientation="landscape" role="radiogroup" aria-label="Landscape watermark placement">
+              <button type="button" class="place-btn active" data-pos="center" title="Center" aria-label="Center">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="6.5" y="5.5" width="7" height="5" rx="1" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="top" title="Top" aria-label="Top">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="5" y="2.8" width="10" height="3.2" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="bottom" title="Bottom" aria-label="Bottom">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="5" y="10" width="10" height="3.2" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="top_left" title="Top Left" aria-label="Top Left">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="3" y="2.8" width="5.5" height="4" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="top_right" title="Top Right" aria-label="Top Right">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="11.5" y="2.8" width="5.5" height="4" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="bottom_left" title="Bottom Left" aria-label="Bottom Left">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="3" y="9.2" width="5.5" height="4" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="bottom_right" title="Bottom Right" aria-label="Bottom Right">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="11.5" y="9.2" width="5.5" height="4" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="sliders-grid">
+            <div class="slider-control">
+              <div class="control-label">
+                <label for="landOpacity">Opacity</label>
+                <span class="control-value" id="landOpacityVal">100%</span>
+              </div>
+              <input type="range" id="landOpacity" min="0" max="100" value="100" step="1" />
+            </div>
+
+            <div class="slider-control">
+              <div class="control-label">
+                <label for="landSize">Size</label>
+                <div class="size-readout">
+                  <button type="button" class="fit-pill" id="landFitBtn" title="Reset to Fit Image Width (100%)" hidden>Fit</button>
+                  <span class="control-value" id="landSizeVal">Fit Width (100%)</span>
+                </div>
+              </div>
+              <input type="range" id="landSize" min="5" max="100" value="100" step="1" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PORTRAIT PANEL -->
+      <section class="studio-card" data-orientation="portrait">
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="orientation-badge orientation-port">
+              <svg viewBox="0 0 14 20" width="12" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="1" y="1" width="12" height="18" rx="2" />
+              </svg>
+            </span>
+            <div>
+              <h2>Portrait</h2>
+              <span class="card-subtitle">Height &gt; Width</span>
+            </div>
+          </div>
+          <div class="card-header-right">
+            <span class="count-chip" id="portChip">0 images</span>
+            <button type="button" class="btn-icon-sm" id="copyPortToLandBtn" title="Copy portrait watermark &amp; settings to Landscape">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Preview Area -->
+        <div class="preview-stage">
+          <canvas id="portraitCanvas"></canvas>
+          <div class="preview-overlay-bottom">
+            <span class="preview-meta" id="portraitPreviewMeta">Sample 1080 &times; 1440</span>
+            <div class="preview-pager" id="portraitPager" hidden>
+              <button type="button" class="pager-btn" id="portPrevImgBtn" title="Previous portrait image">&#8249;</button>
+              <span id="portPagerLabel">1 / 1</span>
+              <button type="button" class="pager-btn" id="portNextImgBtn" title="Next portrait image">&#8250;</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Watermark Selector / Drop Area -->
+        <div class="wm-dropzone" id="portraitWmDropzone" data-dropzone="portrait-wm">
+          <div class="wm-preview-thumb" id="portraitWmThumb">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+            </svg>
+          </div>
+          <div class="wm-info">
+            <div class="wm-label" id="portraitWmName">Drop portrait watermark here</div>
+            <div class="wm-meta" id="portraitWmMeta">PNG, SVG, WebP, JPG (transparent PNG recommended)</div>
+          </div>
+          <div class="wm-actions">
+            <button type="button" class="btn btn-sm btn-secondary" id="selectPortraitWmBtn">Select</button>
+            <button type="button" class="btn-icon-sm danger" id="clearPortraitWmBtn" hidden title="Remove portrait watermark">&times;</button>
+          </div>
+        </div>
+
+        <!-- Placement + Opacity + Size -->
+        <div class="controls-panel">
+          <div class="control-row placement-row">
+            <div class="control-label">
+              <span>Placement</span>
+              <span class="control-value-tag" id="portraitPlacementLabel">Center</span>
+            </div>
+            <div class="placement-group" data-orientation="portrait" role="radiogroup" aria-label="Portrait watermark placement">
+              <button type="button" class="place-btn active" data-pos="center" title="Center" aria-label="Center">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="6.5" y="5.5" width="7" height="5" rx="1" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="top" title="Top" aria-label="Top">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="5" y="2.8" width="10" height="3.2" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="bottom" title="Bottom" aria-label="Bottom">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="5" y="10" width="10" height="3.2" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="top_left" title="Top Left" aria-label="Top Left">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="3" y="2.8" width="5.5" height="4" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="top_right" title="Top Right" aria-label="Top Right">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="11.5" y="2.8" width="5.5" height="4" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="bottom_left" title="Bottom Left" aria-label="Bottom Left">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="3" y="9.2" width="5.5" height="4" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" class="place-btn" data-pos="bottom_right" title="Bottom Right" aria-label="Bottom Right">
+                <svg viewBox="0 0 20 16" width="18" height="15">
+                  <rect x="1" y="1" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+                  <rect x="11.5" y="9.2" width="5.5" height="4" rx="0.9" fill="currentColor" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="sliders-grid">
+            <div class="slider-control">
+              <div class="control-label">
+                <label for="portOpacity">Opacity</label>
+                <span class="control-value" id="portOpacityVal">100%</span>
+              </div>
+              <input type="range" id="portOpacity" min="0" max="100" value="100" step="1" />
+            </div>
+
+            <div class="slider-control">
+              <div class="control-label">
+                <label for="portSize">Size</label>
+                <div class="size-readout">
+                  <button type="button" class="fit-pill" id="portFitBtn" title="Reset to Fit Image Width (100%)" hidden>Fit</button>
+                  <span class="control-value" id="portSizeVal">Fit Width (100%)</span>
+                </div>
+              </div>
+              <input type="range" id="portSize" min="5" max="100" value="100" step="1" />
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Action Bar -->
+    <footer class="footer-bar">
+      <div class="footer-status" id="footerStatus">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+        </svg>
+        <span id="footerStatusText">Results are saved automatically in an <strong>ATwatermark</strong> folder inside each source directory</span>
+      </div>
+
+      <div class="footer-actions">
+        <label class="replace-toggle" id="replaceToggleLabel" title="When checked, replaces original source files directly instead of creating an ATwatermark subfolder">
+          <input type="checkbox" id="replaceOriginalChk" />
+          <span>Replace original files</span>
+        </label>
+
+        <div class="progress-wrap" id="progressWrap" hidden>
+          <div class="progress-text" id="progressText">0 / 0</div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary" id="processBtn" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5 3 19 12 5 21 5 3" />
+          </svg>
+          <span id="processBtnLabel">Apply Watermark</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Small Notification Toast -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
