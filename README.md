@@ -2,6 +2,8 @@
 
 Portable Windows tool to losslessly watermark batches of images with independent settings and live previews for **Landscape** (`W ≥ H`) and **Portrait** (`H > W`) photos.
 
+![ATwatermark Preview](assets/preview.jpg)
+
 ## Download
 
 Download the standalone portable executable from [GitHub Releases](https://github.com/Qorege/ATwatermark/releases/latest) — no installation required.
