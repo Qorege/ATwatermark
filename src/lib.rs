@@ -1,8 +1,9 @@
 mod imaging;
+mod updater;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use imaging::{
     load_preview_data_url, load_watermark_info as load_wm_info, plan_batch_jobs,
@@ -12,8 +13,13 @@ use imaging::{
 };
 use rayon::prelude::*;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
+use updater::UpdateInfo;
+
+pub struct AppBatchState {
+    pub cancel_flag: Arc<AtomicBool>,
+}
 
 #[derive(Clone, Serialize)]
 struct DragPosPayload {
@@ -33,6 +39,12 @@ struct BatchProgressPayload {
     done: usize,
     total: usize,
     current_file: String,
+}
+
+#[derive(Clone, Serialize)]
+struct UpdateProgressPayload {
+    downloaded: u64,
+    total: u64,
 }
 
 #[tauri::command]
@@ -118,13 +130,60 @@ fn open_path(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn process_batch(app: AppHandle, request: BatchRequest) -> Result<BatchResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_batch_blocking(&app, request))
+fn cancel_batch(state: State<'_, AppBatchState>) {
+    state.cancel_flag.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn check_for_update() -> Result<Option<UpdateInfo>, String> {
+    tauri::async_runtime::spawn_blocking(updater::check_latest_release)
+        .await
+        .map_err(|e| format!("Update check task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn download_and_install_update(app: AppHandle, download_url: String) -> Result<(), String> {
+    let app_for_progress = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last_emit = std::time::Instant::now();
+        updater::download_and_replace_exe(&download_url, |downloaded, total| {
+            let now = std::time::Instant::now();
+            if now.duration_since(last_emit).as_millis() >= 60 || (total > 0 && downloaded >= total)
+            {
+                last_emit = now;
+                let _ = app_for_progress.emit(
+                    "update-download-progress",
+                    UpdateProgressPayload { downloaded, total },
+                );
+            }
+        })
+    })
+    .await
+    .map_err(|e| format!("Update download task failed: {e}"))??;
+
+    // Exit cleanly so the newly launched executable (or swap script) takes over
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn process_batch(
+    app: AppHandle,
+    state: State<'_, AppBatchState>,
+    request: BatchRequest,
+) -> Result<BatchResult, String> {
+    state.cancel_flag.store(false, Ordering::SeqCst);
+    let cancel_flag = Arc::clone(&state.cancel_flag);
+    tauri::async_runtime::spawn_blocking(move || run_batch_blocking(&app, request, cancel_flag))
         .await
         .map_err(|e| format!("Batch task failed: {e}"))?
 }
 
-fn run_batch_blocking(app: &AppHandle, request: BatchRequest) -> Result<BatchResult, String> {
+fn run_batch_blocking(
+    app: &AppHandle,
+    request: BatchRequest,
+    cancel_flag: Arc<AtomicBool>,
+) -> Result<BatchResult, String> {
     let prep_land = match request.landscape {
         Some(ref cfg) => Some(PreparedWatermark::from_config(cfg)?),
         None => None,
@@ -144,7 +203,7 @@ fn run_batch_blocking(app: &AppHandle, request: BatchRequest) -> Result<BatchRes
     let processed_count = AtomicUsize::new(0);
     let errors = Mutex::new(Vec::<String>::new());
     let output_files = Mutex::new(Vec::<ProcessedFileMap>::with_capacity(total));
-    let compress_quality = request.compress_quality.unwrap_or(82).clamp(10, 100);
+    let compress_quality = request.compress_quality.unwrap_or(70).clamp(10, 100);
     let compress_alloc = (request.output_mode == OutputMode::Compress).then(|| {
         if request.replace_original {
             OutputPathAllocator::with_reserved(&request.images)
@@ -154,6 +213,10 @@ fn run_batch_blocking(app: &AppHandle, request: BatchRequest) -> Result<BatchRes
     });
 
     jobs.par_iter().for_each(|job| {
+        if cancel_flag.load(Ordering::Relaxed) {
+            return;
+        }
+
         // Fallback: if portrait watermark is missing, use landscape watermark/options & vice versa
         let prep = match job.orientation {
             Orientation::Landscape => prep_land.as_ref().or(prep_port.as_ref()),
@@ -201,24 +264,39 @@ fn run_batch_blocking(app: &AppHandle, request: BatchRequest) -> Result<BatchRes
         );
     });
 
+    let aborted = cancel_flag.load(Ordering::Relaxed);
     let processed = processed_count.load(Ordering::Relaxed);
     let error_list = errors.into_inner().unwrap_or_default();
     let output_files = output_files.into_inner().unwrap_or_default();
 
-    let notif_body = if request.replace_original {
-        format!("Watermarked and replaced {processed} original images")
+    let (notif_title, notif_body) = if aborted {
+        (
+            "ATwatermark Stopped",
+            format!("Stopped after watermarking {processed} of {total} images"),
+        )
+    } else if request.replace_original {
+        (
+            "ATwatermark Finished",
+            format!("Watermarked and replaced {processed} original images"),
+        )
     } else if output_dirs.len() == 1 {
-        format!("Watermarked {processed} images into {}", output_dirs[0])
+        (
+            "ATwatermark Finished",
+            format!("Watermarked {processed} images into {}", output_dirs[0]),
+        )
     } else {
-        format!(
-            "Watermarked {processed} images into {} ATwatermark folders",
-            output_dirs.len()
+        (
+            "ATwatermark Finished",
+            format!(
+                "Watermarked {processed} images into {} ATwatermark folders",
+                output_dirs.len()
+            ),
         )
     };
     let _ = app
         .notification()
         .builder()
-        .title("ATwatermark Finished")
+        .title(notif_title)
         .body(notif_body)
         .show();
 
@@ -230,6 +308,7 @@ fn run_batch_blocking(app: &AppHandle, request: BatchRequest) -> Result<BatchRes
         processed,
         skipped,
         replaced: request.replace_original,
+        aborted,
         errors: error_list,
         output_dirs,
         output_files,
@@ -237,7 +316,12 @@ fn run_batch_blocking(app: &AppHandle, request: BatchRequest) -> Result<BatchRes
 }
 
 pub fn run() {
+    updater::cleanup_old_update_artifacts();
+
     tauri::Builder::default()
+        .manage(AppBatchState {
+            cancel_flag: Arc::new(AtomicBool::new(false)),
+        })
         .plugin(tauri_plugin_notification::init())
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(drag_event) = event {
@@ -283,6 +367,9 @@ pub fn run() {
             pick_watermark_file,
             open_url,
             open_path,
+            cancel_batch,
+            check_for_update,
+            download_and_install_update,
             process_batch,
         ])
         .run(tauri::generate_context!())

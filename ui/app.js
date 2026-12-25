@@ -12,12 +12,15 @@ const PLACEMENT_NAMES = {
 };
 
 const state = {
-  outputMode: "original_q100", // Default: "original_q100" | "lossless" | "compress" | "webp_lossless"
-  compressQuality: 82,
+  outputMode: "compress", // Default: "compress" | "original_q100" | "lossless" | "webp_lossless"
+  compressQuality: 70, // default 70%
+  categorizeByOrientation: true, // checked by default
   replaceOriginal: false, // unchecked by default
   files: [], // [{ path, name, width, height, orientation: "landscape" | "portrait" }]
   processing: false,
+  updating: false,
   queueDrawerOpen: false,
+  availableUpdate: null,
 
   landscape: {
     wmPath: null,
@@ -53,6 +56,7 @@ const state = {
 };
 
 const el = {
+  appShell: document.querySelector(".app-shell"),
   githubBtn: document.getElementById("githubBtn"),
   compressQualityPill: document.getElementById("compressQualityPill"),
   compressQuality: document.getElementById("compressQuality"),
@@ -78,6 +82,8 @@ const el = {
 
   landscapeCanvas: document.getElementById("landscapeCanvas"),
   portraitCanvas: document.getElementById("portraitCanvas"),
+  landRemoveImgBtn: document.getElementById("landRemoveImgBtn"),
+  portRemoveImgBtn: document.getElementById("portRemoveImgBtn"),
   landscapePreviewMeta: document.getElementById("landscapePreviewMeta"),
   portraitPreviewMeta: document.getElementById("portraitPreviewMeta"),
   landscapePager: document.getElementById("landscapePager"),
@@ -119,13 +125,28 @@ const el = {
 
   footerStatus: document.getElementById("footerStatus"),
   footerStatusText: document.getElementById("footerStatusText"),
+  categorizeChk: document.getElementById("categorizeChk"),
+  categorizeToggleLabel: document.getElementById("categorizeToggleLabel"),
   replaceOriginalChk: document.getElementById("replaceOriginalChk"),
   replaceToggleLabel: document.getElementById("replaceToggleLabel"),
-  progressWrap: document.getElementById("progressWrap"),
-  progressText: document.getElementById("progressText"),
-  progressFill: document.getElementById("progressFill"),
   processBtn: document.getElementById("processBtn"),
   processBtnLabel: document.getElementById("processBtnLabel"),
+  processingOverlay: document.getElementById("processingOverlay"),
+  processingTitle: document.getElementById("processingTitle"),
+  processingCount: document.getElementById("processingCount"),
+  overlayProgressFill: document.getElementById("overlayProgressFill"),
+  processingFile: document.getElementById("processingFile"),
+  abortBtn: document.getElementById("abortBtn"),
+  abortBtnLabel: document.getElementById("abortBtnLabel"),
+  updateModal: document.getElementById("updateModal"),
+  updateVersionText: document.getElementById("updateVersionText"),
+  updateNotes: document.getElementById("updateNotes"),
+  updateProgressWrap: document.getElementById("updateProgressWrap"),
+  updateProgressFill: document.getElementById("updateProgressFill"),
+  updateProgressText: document.getElementById("updateProgressText"),
+  updateActions: document.getElementById("updateActions"),
+  updateLaterBtn: document.getElementById("updateLaterBtn"),
+  updateNowBtn: document.getElementById("updateNowBtn"),
   toastContainer: document.getElementById("toastContainer"),
 };
 
@@ -295,6 +316,7 @@ async function syncOrientationPreview(orientation) {
   const metaEl = orientation === "landscape" ? el.landscapePreviewMeta : el.portraitPreviewMeta;
   const pagerEl = orientation === "landscape" ? el.landscapePager : el.portraitPager;
   const pagerLabel = orientation === "landscape" ? el.landPagerLabel : el.portPagerLabel;
+  const removeBtn = orientation === "landscape" ? el.landRemoveImgBtn : el.portRemoveImgBtn;
 
   if (list.length === 0) {
     cfg.previewIndex = 0;
@@ -305,12 +327,14 @@ async function syncOrientationPreview(orientation) {
     metaEl.textContent =
       orientation === "landscape" ? "Sample 1920 \u00d7 1080" : "Sample 1080 \u00d7 1440";
     pagerEl.hidden = true;
+    removeBtn.hidden = true;
     renderPreview(orientation);
     return;
   }
 
+  removeBtn.hidden = false;
   if (cfg.previewIndex >= list.length) {
-    cfg.previewIndex = 0;
+    cfg.previewIndex = list.length - 1;
   }
 
   const item = list[cfg.previewIndex];
@@ -489,10 +513,20 @@ function updateQueueUI() {
   } else if (landFiles.length > 0 && state.portrait.wmPath && !state.landscape.wmPath) {
     el.footerStatusText.innerHTML =
       "<strong>Landscape</strong> images will automatically use the <strong>Portrait</strong> watermark &amp; options";
+  } else if (state.categorizeByOrientation) {
+    el.footerStatusText.innerHTML =
+      "Saved in <strong>ATwatermark\\Landscape</strong> &amp; <strong>Portrait</strong> folders inside each source directory";
   } else {
     el.footerStatusText.innerHTML =
       "Results are saved automatically in an <strong>ATwatermark</strong> folder inside each source directory";
   }
+
+  el.categorizeChk.disabled = state.replaceOriginal;
+  el.categorizeToggleLabel.classList.toggle("is-disabled", state.replaceOriginal);
+  el.categorizeToggleLabel.classList.toggle(
+    "active",
+    state.categorizeByOrientation && !state.replaceOriginal
+  );
 }
 
 function renderQueueDrawer() {
@@ -633,8 +667,13 @@ function resolveDropTarget(x, y) {
   return zone ? zone.dataset.dropzone : "images";
 }
 
+function setAppLocked(locked) {
+  el.appShell.classList.toggle("is-processing", locked);
+  el.appShell.inert = locked;
+}
+
 async function startProcessing() {
-  if (state.processing) return;
+  if (state.processing || state.updating) return;
   if (!state.landscape.wmPath && !state.portrait.wmPath) return;
   if (state.files.length === 0) return;
 
@@ -642,6 +681,7 @@ async function startProcessing() {
     output_mode: state.outputMode,
     compress_quality: state.compressQuality,
     replace_original: state.replaceOriginal,
+    categorize_by_orientation: state.categorizeByOrientation,
     images: state.files.map((f) => f.path),
     landscape: state.landscape.wmPath
       ? {
@@ -662,9 +702,15 @@ async function startProcessing() {
   };
 
   state.processing = true;
-  el.progressWrap.hidden = false;
-  el.progressFill.style.width = "0%";
-  el.progressText.textContent = `0 / ${state.files.length}`;
+  clearDropHighlights();
+  setAppLocked(true);
+  el.processingTitle.textContent = "Watermarking Images...";
+  el.processingCount.textContent = `0 / ${state.files.length} (0%)`;
+  el.overlayProgressFill.style.width = "0%";
+  el.processingFile.textContent = "Preparing batch...";
+  el.abortBtn.disabled = false;
+  el.abortBtnLabel.textContent = "Stop / Abort";
+  el.processingOverlay.hidden = false;
   updateQueueUI();
 
   try {
@@ -697,8 +743,9 @@ async function startProcessing() {
       await Promise.all([syncOrientationPreview("landscape"), syncOrientationPreview("portrait")]);
     }
 
+    const title = result.aborted ? "Watermarking Stopped" : "Watermarking Complete";
     showToast(
-      "Watermarking Complete",
+      title,
       `${summaryParts.join(" \u2022 ")}. ${dirText}`,
       firstDir,
       result.processed === 0 && result.errors.length > 0
@@ -707,8 +754,60 @@ async function startProcessing() {
     showToast("Processing Failed", String(err), null, true);
   } finally {
     state.processing = false;
-    el.progressWrap.hidden = true;
+    el.processingOverlay.hidden = true;
+    setAppLocked(false);
     updateQueueUI();
+  }
+}
+
+async function removeCurrentPreviewImage(orientation) {
+  const cfg = state[orientation];
+  const list = getOrientationFiles(orientation);
+  if (list.length === 0) return;
+
+  const target = list[cfg.previewIndex];
+  if (!target) return;
+
+  const idxInAll = state.files.findIndex((f) => f.path === target.path);
+  if (idxInAll !== -1) {
+    state.files.splice(idxInAll, 1);
+  }
+
+  if (cfg.previewIndex >= list.length - 1) {
+    cfg.previewIndex = Math.max(0, list.length - 2);
+  }
+  cfg.previewPath = null;
+  updateQueueUI();
+  await syncOrientationPreview(orientation);
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "0 B";
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
+async function checkForAppUpdate() {
+  try {
+    const info = await invoke("check_for_update");
+    if (!info) return;
+    state.availableUpdate = info;
+    el.updateVersionText.textContent = `v${info.current_version} \u2192 v${info.latest_version}`;
+    if (info.release_notes) {
+      el.updateNotes.textContent = info.release_notes;
+      el.updateNotes.hidden = false;
+    } else {
+      el.updateNotes.hidden = true;
+    }
+    el.updateProgressWrap.hidden = true;
+    el.updateActions.hidden = false;
+    el.updateNowBtn.disabled = false;
+    el.updateLaterBtn.disabled = false;
+    setAppLocked(true);
+    el.updateModal.hidden = false;
+  } catch (_) {
+    // Silent failure when offline or rate-limited
   }
 }
 
@@ -754,6 +853,11 @@ function wireOrientationControls(orientation) {
 
   const prevBtn = orientation === "landscape" ? el.landPrevImgBtn : el.portPrevImgBtn;
   const nextBtn = orientation === "landscape" ? el.landNextImgBtn : el.portNextImgBtn;
+  const removeBtn = orientation === "landscape" ? el.landRemoveImgBtn : el.portRemoveImgBtn;
+
+  removeBtn.addEventListener("click", () => {
+    removeCurrentPreviewImage(orientation);
+  });
 
   prevBtn.addEventListener("click", () => {
     const list = getOrientationFiles(orientation);
@@ -792,10 +896,49 @@ async function init() {
     el.compressQualityVal.textContent = `${state.compressQuality}%`;
   });
 
+  el.categorizeChk.addEventListener("change", () => {
+    state.categorizeByOrientation = el.categorizeChk.checked;
+    updateQueueUI();
+  });
+
   el.replaceOriginalChk.addEventListener("change", () => {
     state.replaceOriginal = el.replaceOriginalChk.checked;
     el.replaceToggleLabel.classList.toggle("active", state.replaceOriginal);
     updateQueueUI();
+  });
+
+  el.abortBtn.addEventListener("click", async () => {
+    el.abortBtn.disabled = true;
+    el.abortBtnLabel.textContent = "Stopping...";
+    el.processingTitle.textContent = "Stopping...";
+    try {
+      await invoke("cancel_batch");
+    } catch (_) {}
+  });
+
+  el.updateLaterBtn.addEventListener("click", () => {
+    if (state.updating) return;
+    el.updateModal.hidden = true;
+    setAppLocked(false);
+  });
+
+  el.updateNowBtn.addEventListener("click", async () => {
+    if (!state.availableUpdate || state.updating) return;
+    state.updating = true;
+    el.updateActions.hidden = true;
+    el.updateProgressWrap.hidden = false;
+    el.updateProgressFill.style.width = "0%";
+    el.updateProgressText.textContent = "Starting download...";
+    try {
+      await invoke("download_and_install_update", {
+        downloadUrl: state.availableUpdate.download_url,
+      });
+    } catch (err) {
+      state.updating = false;
+      el.updateActions.hidden = false;
+      el.updateProgressWrap.hidden = true;
+      showToast("Update Failed", String(err), null, true);
+    }
   });
 
   // GitHub link
@@ -848,6 +991,7 @@ async function init() {
 
   // Native Tauri Window Drag & Drop listeners
   await listen("native-drag-over", ({ payload }) => {
+    if (state.processing || state.updating) return;
     clearDropHighlights();
     const zoneName = resolveDropTarget(payload.x, payload.y);
     const zoneEl = document.querySelector(`[data-dropzone="${zoneName}"]`);
@@ -860,6 +1004,7 @@ async function init() {
 
   await listen("native-drag-drop", async ({ payload }) => {
     clearDropHighlights();
+    if (state.processing || state.updating) return;
     const paths = payload.paths || [];
     if (paths.length === 0) return;
 
@@ -876,8 +1021,21 @@ async function init() {
   // Batch Progress Listener
   await listen("batch-progress", ({ payload }) => {
     const pct = payload.total > 0 ? Math.round((payload.done / payload.total) * 100) : 0;
-    el.progressFill.style.width = `${pct}%`;
-    el.progressText.textContent = `${payload.done} / ${payload.total} \u2022 ${payload.current_file}`;
+    el.overlayProgressFill.style.width = `${pct}%`;
+    el.processingCount.textContent = `${payload.done} / ${payload.total} (${pct}%)`;
+    el.processingFile.textContent = payload.current_file || "";
+  });
+
+  // Update Download Progress Listener
+  await listen("update-download-progress", ({ payload }) => {
+    const total = payload.total || (state.availableUpdate ? state.availableUpdate.asset_size : 0);
+    if (total > 0) {
+      const pct = Math.min(100, Math.round((payload.downloaded / total) * 100));
+      el.updateProgressFill.style.width = `${pct}%`;
+      el.updateProgressText.textContent = `Downloading... ${formatBytes(payload.downloaded)} / ${formatBytes(total)} (${pct}%)`;
+    } else {
+      el.updateProgressText.textContent = `Downloading... ${formatBytes(payload.downloaded)}`;
+    }
   });
 
   // Resize observer so previews stay crisp
@@ -892,6 +1050,9 @@ async function init() {
   updateAllWatermarkUIs();
   updateQueueUI();
   renderAllPreviews();
+
+  // Non-blocking check for newer GitHub releases on startup
+  checkForAppUpdate();
 }
 
 window.addEventListener("DOMContentLoaded", init);

@@ -36,24 +36,24 @@
 
       <div class="topbar-actions">
         <div class="segmented-control" role="group" aria-label="Output format mode" title="Choose how watermarked images are saved">
-          <button type="button" class="seg-btn active" data-output-mode="original_q100" title="Default: Keeps original formats (JPEG at Q100 4:4:4 with EXIF/ICC; PNG/WebP/TIFF lossless)">
+          <button type="button" class="seg-btn active" data-output-mode="compress" title="Default: Smaller file size — saves opaque images as compressed JPEG and transparent images as max-compressed PNG">
+            Compress
+          </button>
+          <button type="button" class="seg-btn" data-output-mode="original_q100" title="Keeps original formats (JPEG at Q100 4:4:4 with EXIF/ICC; PNG/WebP/TIFF lossless)">
             Original Q100
           </button>
           <button type="button" class="seg-btn" data-output-mode="lossless" title="100% Lossless: keeps PNG/WebP/TIFF/BMP lossless and saves JPEG inputs as lossless PNG">
             Lossless
-          </button>
-          <button type="button" class="seg-btn" data-output-mode="compress" title="Smaller file size: saves opaque images as compressed JPEG and transparent images as max-compressed PNG">
-            Compress
           </button>
           <button type="button" class="seg-btn" data-output-mode="webp_lossless" title="Saves all outputs as 100% lossless WebP">
             WebP Lossless
           </button>
         </div>
 
-        <div class="compress-quality-pill" id="compressQualityPill" hidden title="JPEG compression quality">
+        <div class="compress-quality-pill" id="compressQualityPill" title="JPEG compression quality">
           <label for="compressQuality">Q</label>
-          <input type="range" id="compressQuality" min="40" max="95" value="82" step="1" />
-          <span id="compressQualityVal">82%</span>
+          <input type="range" id="compressQuality" min="40" max="95" value="70" step="1" />
+          <span id="compressQualityVal">70%</span>
         </div>
 
         <button type="button" id="githubBtn" class="icon-link-btn" title="https://github.com/Qorege/ATwatermark.git" aria-label="Open GitHub repository">
@@ -152,6 +152,7 @@
 
         <!-- Preview Area -->
         <div class="preview-stage">
+          <button type="button" class="preview-remove-btn" id="landRemoveImgBtn" hidden title="Exclude this image from batch" aria-label="Remove landscape image from queue">&times;</button>
           <canvas id="landscapeCanvas"></canvas>
           <div class="preview-overlay-bottom">
             <span class="preview-meta" id="landscapePreviewMeta">Sample 1920 &times; 1080</span>
@@ -283,6 +284,7 @@
 
         <!-- Preview Area -->
         <div class="preview-stage">
+          <button type="button" class="preview-remove-btn" id="portRemoveImgBtn" hidden title="Exclude this image from batch" aria-label="Remove portrait image from queue">&times;</button>
           <canvas id="portraitCanvas"></canvas>
           <div class="preview-overlay-bottom">
             <span class="preview-meta" id="portraitPreviewMeta">Sample 1080 &times; 1440</span>
@@ -398,17 +400,15 @@
       </div>
 
       <div class="footer-actions">
+        <label class="option-toggle active" id="categorizeToggleLabel" title="Organize saved images into Landscape and Portrait subfolders inside ATwatermark">
+          <input type="checkbox" id="categorizeChk" checked />
+          <span>Landscape / Portrait folders</span>
+        </label>
+
         <label class="replace-toggle" id="replaceToggleLabel" title="When checked, replaces original source files directly instead of creating an ATwatermark subfolder">
           <input type="checkbox" id="replaceOriginalChk" />
           <span>Replace original files</span>
         </label>
-
-        <div class="progress-wrap" id="progressWrap" hidden>
-          <div class="progress-text" id="progressText">0 / 0</div>
-          <div class="progress-track">
-            <div class="progress-fill" id="progressFill" style="width: 0%"></div>
-          </div>
-        </div>
 
         <button type="button" class="btn btn-primary" id="processBtn" disabled>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -418,6 +418,48 @@
         </button>
       </div>
     </footer>
+  </div>
+
+  <!-- Processing Lock Overlay -->
+  <div class="processing-overlay" id="processingOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="processingTitle">
+    <div class="processing-card">
+      <div class="orbital-spinner" aria-hidden="true">
+        <div class="spinner-ring outer"></div>
+        <div class="spinner-ring inner"></div>
+      </div>
+      <div class="processing-title" id="processingTitle">Watermarking Images...</div>
+      <div class="processing-sub" id="processingCount">0 / 0 (0%)</div>
+      <div class="overlay-progress-track">
+        <div class="overlay-progress-fill" id="overlayProgressFill" style="width: 0%"></div>
+      </div>
+      <div class="processing-file" id="processingFile">Preparing batch...</div>
+      <button type="button" class="btn btn-danger" id="abortBtn">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+          <rect x="5" y="5" width="14" height="14" rx="2.5" />
+        </svg>
+        <span id="abortBtnLabel">Stop / Abort</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Update Prompt Modal -->
+  <div class="processing-overlay" id="updateModal" hidden role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+    <div class="update-card">
+      <div class="update-badge">Update Available</div>
+      <h3 class="update-title" id="updateTitle">ATwatermark</h3>
+      <p class="update-version" id="updateVersionText">v1.1.0 &rarr; v1.2.0</p>
+      <div class="update-notes" id="updateNotes" hidden></div>
+      <div class="update-progress-wrap" id="updateProgressWrap" hidden>
+        <div class="overlay-progress-track">
+          <div class="overlay-progress-fill" id="updateProgressFill" style="width: 0%"></div>
+        </div>
+        <div class="processing-file" id="updateProgressText">Starting download...</div>
+      </div>
+      <div class="update-actions" id="updateActions">
+        <button type="button" class="btn btn-secondary" id="updateLaterBtn">Later</button>
+        <button type="button" class="btn btn-primary" id="updateNowBtn">Update &amp; Restart</button>
+      </div>
+    </div>
   </div>
 
   <!-- Small Notification Toast -->

@@ -79,6 +79,10 @@ pub struct OrientationConfig {
     pub size_percent: f32,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct BatchRequest {
     pub output_mode: OutputMode,
@@ -86,6 +90,8 @@ pub struct BatchRequest {
     pub compress_quality: Option<u8>,
     #[serde(default)]
     pub replace_original: bool,
+    #[serde(default = "default_true")]
+    pub categorize_by_orientation: bool,
     pub images: Vec<String>,
     pub landscape: Option<OrientationConfig>,
     pub portrait: Option<OrientationConfig>,
@@ -102,6 +108,7 @@ pub struct BatchResult {
     pub processed: usize,
     pub skipped: usize,
     pub replaced: bool,
+    pub aborted: bool,
     pub errors: Vec<String>,
     pub output_dirs: Vec<String>,
     pub output_files: Vec<ProcessedFileMap>,
@@ -903,18 +910,27 @@ pub fn plan_batch_jobs(
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        let out_dir = if request.replace_original {
-            parent.to_path_buf()
+        let (base_out_dir, out_dir) = if request.replace_original {
+            (parent.to_path_buf(), parent.to_path_buf())
         } else {
-            let sub = parent.join(OUTPUT_FOLDER_NAME);
-            fs::create_dir_all(&sub)
-                .map_err(|e| format!("Failed creating output folder {}: {e}", sub.display()))?;
-            sub
+            let base = parent.join(OUTPUT_FOLDER_NAME);
+            let target = if request.categorize_by_orientation {
+                let orient_folder = match scanned.orientation {
+                    Orientation::Landscape => "Landscape",
+                    Orientation::Portrait => "Portrait",
+                };
+                base.join(orient_folder)
+            } else {
+                base.clone()
+            };
+            fs::create_dir_all(&target)
+                .map_err(|e| format!("Failed creating output folder {}: {e}", target.display()))?;
+            (base, target)
         };
 
-        let dir_key = out_dir.to_string_lossy().to_ascii_lowercase();
+        let dir_key = base_out_dir.to_string_lossy().to_ascii_lowercase();
         if out_dirs_set.insert(dir_key) {
-            out_dirs.push(out_dir.to_string_lossy().to_string());
+            out_dirs.push(base_out_dir.to_string_lossy().to_string());
         }
 
         let stem = input_path
@@ -1048,6 +1064,7 @@ mod tests {
             output_mode: OutputMode::Lossless,
             compress_quality: None,
             replace_original: false,
+            categorize_by_orientation: false,
             images: vec![base_path.to_string_lossy().to_string()],
             landscape: Some(OrientationConfig {
                 watermark_path: wm_path.to_string_lossy().to_string(),
@@ -1111,6 +1128,7 @@ mod tests {
             output_mode: OutputMode::Lossless,
             compress_quality: None,
             replace_original: false,
+            categorize_by_orientation: false,
             images: vec![
                 land_path.to_string_lossy().to_string(),
                 port_path.to_string_lossy().to_string(),
@@ -1201,6 +1219,7 @@ mod tests {
             output_mode: OutputMode::OriginalQ100,
             compress_quality: None,
             replace_original: false,
+            categorize_by_orientation: false,
             images: vec![jpg_path.to_string_lossy().to_string()],
             landscape: Some(OrientationConfig {
                 watermark_path: svg_wm.to_string_lossy().to_string(),
@@ -1222,6 +1241,7 @@ mod tests {
             output_mode: OutputMode::WebpLossless,
             compress_quality: None,
             replace_original: false,
+            categorize_by_orientation: false,
             images: vec![png_path.to_string_lossy().to_string()],
             landscape: None,
             portrait: Some(OrientationConfig {
@@ -1279,6 +1299,7 @@ mod tests {
             output_mode: OutputMode::Compress,
             compress_quality: Some(75),
             replace_original: false,
+            categorize_by_orientation: false,
             images: vec![
                 opaque_png.to_string_lossy().to_string(),
                 trans_png.to_string_lossy().to_string(),
@@ -1332,6 +1353,7 @@ mod tests {
             output_mode: OutputMode::OriginalQ100,
             compress_quality: None,
             replace_original: true,
+            categorize_by_orientation: true,
             images: vec![
                 jpg_path.to_string_lossy().to_string(),
                 png_path.to_string_lossy().to_string(),
@@ -1367,6 +1389,7 @@ mod tests {
             output_mode: OutputMode::Lossless,
             compress_quality: None,
             replace_original: true,
+            categorize_by_orientation: true,
             images: vec![jpg_path.to_string_lossy().to_string()],
             landscape: req_q100.landscape.clone(),
             portrait: None,
@@ -1376,6 +1399,63 @@ mod tests {
         assert_eq!(converted, dir.join("photo.png"));
         assert!(converted.exists());
         assert!(!jpg_path.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn categorize_by_orientation_creates_landscape_and_portrait_subfolders() {
+        let dir = temp_dir("categorize");
+        let land_path = dir.join("wide.png");
+        let port_path = dir.join("tall.png");
+        let wm_path = dir.join("wm.png");
+
+        RgbaImage::from_pixel(400, 200, Rgba([20, 40, 80, 255]))
+            .save(&land_path)
+            .unwrap();
+        RgbaImage::from_pixel(200, 400, Rgba([80, 40, 20, 255]))
+            .save(&port_path)
+            .unwrap();
+        RgbaImage::from_pixel(100, 20, Rgba([255, 255, 255, 255]))
+            .save(&wm_path)
+            .unwrap();
+
+        let req = BatchRequest {
+            output_mode: OutputMode::Compress,
+            compress_quality: Some(70),
+            replace_original: false,
+            categorize_by_orientation: true,
+            images: vec![
+                land_path.to_string_lossy().to_string(),
+                port_path.to_string_lossy().to_string(),
+            ],
+            landscape: Some(OrientationConfig {
+                watermark_path: wm_path.to_string_lossy().to_string(),
+                placement: Placement::Center,
+                opacity: 1.0,
+                size_percent: 100.0,
+            }),
+            portrait: None,
+        };
+
+        let (jobs, skipped, out_dirs) = plan_batch_jobs(&req).unwrap();
+        assert_eq!(skipped, 0);
+        assert_eq!(jobs.len(), 2);
+        // out_dirs points to the top-level ATwatermark folder
+        assert_eq!(out_dirs, vec![dir.join("ATwatermark").to_string_lossy().to_string()]);
+
+        let prep = PreparedWatermark::from_config(req.landscape.as_ref().unwrap()).unwrap();
+        let alloc = OutputPathAllocator::default();
+        for job in &jobs {
+            process_single_job(job, &prep, req.output_mode, 70, Some(&alloc)).unwrap();
+        }
+
+        assert!(dir.join("ATwatermark").join("Landscape").join("wide.jpg").exists());
+        assert!(dir.join("ATwatermark").join("Portrait").join("tall.jpg").exists());
+
+        // Rescanning parent folder must skip ATwatermark and all its subfolders
+        let rescan = scan_paths(std::slice::from_ref(&dir));
+        assert_eq!(rescan.len(), 3); // wide.png, tall.png, wm.png only
 
         let _ = fs::remove_dir_all(&dir);
     }
